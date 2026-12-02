@@ -13,6 +13,8 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 COPY server.ts ./
 COPY src ./src
+# Runs as a non-root user, so make the code world-readable whatever the build machine's permissions.
+RUN chmod -R a+rX /app/src /app/server.ts /app/package.json
 ENV NODE_ENV=production PORT=3000
 USER bun
 EXPOSE 3000

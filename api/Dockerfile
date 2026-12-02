@@ -25,7 +25,10 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
 ENV NODE_ENV=production DATA_DIR=/data PORT=3001 TZ=UTC
-RUN mkdir -p /data && chown bun:bun /data
+# The app runs as a non-root user (any uid, see SHOEBOX_UID), so the code must be world-readable.
+# Don't trust the build machine's permissions: NAS shares often have ACLs that hide "others" bits.
+RUN chmod -R a+rX /app/src /app/package.json \
+ && mkdir -p /data && chown bun:bun /data
 USER bun
 VOLUME /data
 EXPOSE 3001
