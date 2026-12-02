@@ -22,7 +22,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Installs Shoebox the way a user would and uses it. Images are only published if this passes.
+  install-test:
+    runs-on: ubuntu-latest
+    env:
+      SHOEBOX_PORT: "8080"
+      SHOEBOX_UID: "1026"
+      SHOEBOX_GID: "100"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Some machines' file shares show files as readable through ACLs while the real permission
+      # bits deny "others". The images must work from such a checkout, so test exactly that.
+      - name: Remove read access for others from the checkout
+        run: chmod -R o-rwx api web
+
+      - name: Data folder owned by a non-default user
+        run: |
+          echo "SHOEBOX_DATA=$RUNNER_TEMP/shoebox-data" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/shoebox-data"
+          sudo chown 1026:100 "$RUNNER_TEMP/shoebox-data"
+
+      - name: Build and start
+        run: docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait --wait-timeout 120
+
+      - name: Use the app
+        run: .github/smoke-test.sh http://localhost:8080
+
+      - name: Logs
+        if: always()
+        run: docker compose -f compose.yaml -f compose.build.yaml logs
+
   build:
+    needs: install-test
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

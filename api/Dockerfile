@@ -26,7 +26,7 @@ COPY package.json ./
 COPY src ./src
 ENV NODE_ENV=production DATA_DIR=/data PORT=3001 TZ=UTC
 # The app runs as a non-root user (any uid, see SHOEBOX_UID), so the code must be world-readable.
-# Don't trust the build machine's permissions: NAS shares often have ACLs that hide "others" bits.
+# Don't trust the build machine's permissions: file shares with ACLs can hide the "others" bits.
 RUN chmod -R a+rX /app/src /app/package.json \
  && mkdir -p /data && chown bun:bun /data
 USER bun

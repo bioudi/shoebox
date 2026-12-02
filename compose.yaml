@@ -9,8 +9,8 @@ services:
   api:
     image: ghcr.io/bioudi/shoebox-api:${SHOEBOX_VERSION:-latest}
     restart: unless-stopped
-    # Runs as the owner of the data folder. On a NAS, set SHOEBOX_UID/SHOEBOX_GID to your
-    # user's ids (run `id` over SSH) so Shoebox can write to your shared folder.
+    # Runs as the owner of the data folder. If that folder belongs to another user, set
+    # SHOEBOX_UID/SHOEBOX_GID to its owner's ids (run `id` as that user).
     user: "${SHOEBOX_UID:-1000}:${SHOEBOX_GID:-1000}"
     environment:
       DATA_DIR: /data
