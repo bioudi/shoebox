@@ -4,6 +4,7 @@
 # so after changing package.json, rebuild with --build.
 services:
   api:
+    image: shoebox-api:dev   # never overwrite the published image's tag
     build: { context: ./api, target: dev }
     user: root
     volumes:
@@ -17,6 +18,7 @@ services:
       timeout: 3s
 
   web:
+    image: shoebox-web:dev
     build: { context: ./web, target: dev }
     environment:
       NODE_ENV: development

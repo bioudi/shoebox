@@ -1,0 +1,9 @@
+# Build the images from this folder's source instead of downloading them:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  api:
+    image: shoebox-api:local
+    build: { context: ./api, target: prod }
+  web:
+    image: shoebox-web:local
+    build: { context: ./web, target: prod }

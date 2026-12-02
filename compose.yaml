@@ -1,9 +1,13 @@
-# Shoebox: docker compose up -d   then open http://localhost:8080
+# Shoebox. This file is all you need:
+#   docker compose up -d        then open http://localhost:8080
+#
+# It downloads prebuilt images (amd64 and arm64). To build from the source code instead:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 name: shoebox
 
 services:
   api:
-    build: { context: ./api, target: prod }
+    image: ghcr.io/bioudi/shoebox-api:${SHOEBOX_VERSION:-latest}
     restart: unless-stopped
     # Runs as the owner of the data folder. On a NAS, set SHOEBOX_UID/SHOEBOX_GID to your
     # user's ids (run `id` over SSH) so Shoebox can write to your shared folder.
@@ -17,7 +21,7 @@ services:
     # Not published to the host: only the web container talks to it.
 
   web:
-    build: { context: ./web, target: prod }
+    image: ghcr.io/bioudi/shoebox-web:${SHOEBOX_VERSION:-latest}
     restart: unless-stopped
     environment:
       API_URL: http://api:3001

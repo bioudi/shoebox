@@ -16,17 +16,33 @@ Everything happens in two containers, and your photos stay in one folder you cho
 - 1 GB of RAM or more, about 1 GB of disk for the app, and room for your photos
   (plus about 10% for thumbnails)
 
-**Get the code**
+**Get Shoebox**
 
-The repository is private for now: ask the owner to add your GitHub account as a collaborator.
-Then either clone it:
+You only need two files from this repository, in a folder of their own (e.g. `shoebox`):
+[`compose.yaml`](compose.yaml) and, optionally, [`.env.example`](.env.example). Docker downloads the
+app itself (prebuilt for Intel/AMD and ARM), so there's nothing to build.
+
+Once the repository is public:
 
 ```bash
-git clone https://github.com/bioudi/shoebox.git
-cd shoebox
+mkdir shoebox && cd shoebox
+curl -fsSLO https://raw.githubusercontent.com/bioudi/shoebox/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/bioudi/shoebox/main/.env.example
 ```
 
-or, on GitHub, choose **Code → Download ZIP** and unzip it (handy on a NAS without git).
+**While the repository is private**, two extra steps:
+
+1. Ask the owner to add your GitHub account as a collaborator, then download the two files from the
+   GitHub page (open each file, then **Download raw file**), or `git clone` the repository.
+2. Let Docker download the private images. On GitHub, go to **Settings → Developer settings →
+   Personal access tokens → Tokens (classic)**, create a token with only the `read:packages` scope,
+   then on the machine that will run Shoebox:
+
+   ```bash
+   docker login ghcr.io -u <your-github-username>
+   ```
+
+   and paste the token as the password. You only do this once per machine.
 
 ### On a computer (Mac, Windows, Linux)
 
@@ -38,23 +54,23 @@ or, on GitHub, choose **Code → Download ZIP** and unzip it (handy on a NAS wit
 2. In a terminal (PowerShell on Windows), from the `shoebox` folder:
 
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
 
-   The first run builds the app and takes a few minutes. Later starts take seconds.
+   The first run downloads about 200 MB. Later starts take seconds.
 3. Open http://localhost:8080 and create your account.
 
-Photos are stored in the `data` folder inside `shoebox`. To keep them somewhere else (an external
+Photos are stored in a `data` folder next to `compose.yaml`. To keep them somewhere else (an external
 drive, for example), see [Settings](#settings).
 
 ### On a NAS
 
-The steps are the same on every brand: get the code onto the NAS, tell Shoebox which folder and user
-to use, and start it over SSH. Brand-specific notes follow.
+The steps are the same on every brand: put the files on the NAS, tell Shoebox which folder and user
+to use, and start it. Brand-specific notes follow.
 
 1. **Install Docker** from your NAS's app store (see your brand below) and **turn on SSH**.
-2. **Make a folder for Shoebox**, for example a `docker/shoebox` folder on your main volume, and put
-   the code in it (git clone over SSH, or upload and unzip the ZIP).
+2. **Make a folder for Shoebox**, for example `docker/shoebox` on your main volume, and put
+   `compose.yaml` and `.env.example` in it.
 3. **Find your user's ids.** Over SSH, run `id`. Note the numbers after `uid=` and `gid=`.
 4. **Create the settings file.** In the shoebox folder:
 
@@ -68,10 +84,10 @@ to use, and start it over SSH. Brand-specific notes follow.
 5. **Start it:**
 
    ```bash
-   sudo docker compose up -d --build
+   sudo docker compose up -d
    ```
 
-   On a NAS the first build can take 5–15 minutes.
+   (If the repository is still private, run the `docker login ghcr.io` step above first, with `sudo`.)
 6. Open `http://<your-nas-ip>:8080` from any device on your network and create your account.
 
 **Synology** (DSM 7.2+)
@@ -80,7 +96,8 @@ to use, and start it over SSH. Brand-specific notes follow.
 - Turn on SSH in **Control Panel → Terminal & SNMP**.
 - Your user's ids are usually `1026` and `100`. Paths look like `/volume1/photos/shoebox`.
 - Prefer clicking? In Container Manager, **Project → Create**, point it at the shoebox folder, and it
-  picks up `compose.yaml`. You still need the `.env` file from step 4.
+  picks up `compose.yaml`. You still need the `.env` file from step 4. For a private repository, add
+  `ghcr.io` with your username and token under **Registry → Settings** first.
 
 **Unraid**
 - Install the **Docker Compose Manager** plugin from Community Applications, or use the terminal.
@@ -90,9 +107,11 @@ to use, and start it over SSH. Brand-specific notes follow.
   Unraid's user-share layer.
 
 **TrueNAS SCALE** (24.10 and later)
-- Its **Apps → Install via YAML** screen needs prebuilt images, which Shoebox doesn't publish yet.
-  Until then, build over SSH with the steps above, or run Shoebox in a Linux VM on the NAS. iX doesn't
-  officially support running Compose from the shell, and a system update may require starting it again.
+- Go to **Apps → Discover Apps → ⋮ → Install via YAML** and paste `compose.yaml`. Replace the
+  `${...}` values with your own (for example `user: "568:568"` for the `apps` user, and a
+  `/mnt/<pool>/...` path for the data folder), since this screen doesn't read a `.env` file.
+- For a private repository, add `ghcr.io` credentials under **Apps → Configuration → Manage Container
+  Image Registries** first.
 
 **QNAP**
 - Install **Container Station**, turn on SSH under **Control Panel → Network & File Services → Telnet/SSH**,
@@ -105,6 +124,9 @@ to use, and start it over SSH. Brand-specific notes follow.
 - Store photos on a USB SSD or hard drive rather than the SD card: SD cards are slow and wear out.
 - Your ids are usually `1000` and `1000`, which is the default, so you may not need a `.env` at all.
 
+**Building from source instead** (to try local changes): clone the repository and run
+`docker compose -f compose.yaml -f compose.build.yaml up -d --build`.
+
 ### Settings
 
 Put these in a `.env` file next to `compose.yaml` (`.env.example` has them all with notes), then run
@@ -115,6 +137,7 @@ Put these in a `.env` file next to `compose.yaml` (`.env.example` has them all w
 | `SHOEBOX_PORT` | `8080` | Port to open Shoebox on |
 | `SHOEBOX_DATA` | `./data` | Folder for photos, thumbnails and the database |
 | `SHOEBOX_UID` / `SHOEBOX_GID` | `1000` / `1000` | User and group that own that folder |
+| `SHOEBOX_VERSION` | `latest` | Image version: `latest` follows main; a release like `1.2` stays put |
 
 Keep `SHOEBOX_DATA` on a disk attached to the machine running Docker. A network share mounted from
 another machine can corrupt the database.
@@ -133,12 +156,12 @@ Synology's reverse proxy).
 ### Updating
 
 ```bash
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-Your photos and account are untouched. If you installed from a ZIP, download the new one and copy
-its files over the old ones, but **keep your `data` folder and `.env`**.
+Your photos and account are untouched. Get the latest `compose.yaml` too now and then, in case
+it changed. Never delete your `data` folder or `.env`.
 
 ### Backing up
 
@@ -180,6 +203,13 @@ docker compose exec api bun src/cli.ts reset-password <username>
 ```
 
 It prints a new password and signs that account out everywhere. `bun src/cli.ts list-users` lists accounts.
+
+## Releases and images
+
+Every push to `main` publishes `ghcr.io/bioudi/shoebox-api` and `ghcr.io/bioudi/shoebox-web` for
+amd64 and arm64, tagged `latest`, `main` and `sha-<commit>`
+([workflow](.github/workflows/images.yml)). Pushing a tag like `v1.2.3` also publishes `1.2.3`,
+`1.2` and `1`. Pull requests are built but not published.
 
 ## Develop
 
@@ -265,6 +295,4 @@ curl -b cookies.txt -X POST -T photo.jpg -H "Content-Type: image/jpeg" -H "X-Fil
   with HTTPS (Caddy, Traefik). Don't expose plain HTTP to the internet: passwords would travel unencrypted.
 - Emptying the trash (permanent delete).
 - Search, faces, map view, sharing links, mobile app.
-- Prebuilt images. Each install builds the app on first run; published multi-arch images would make
-  installs (and TrueNAS) a one-line download.
 - Encrypted off-site backup (the planned paid feature).
