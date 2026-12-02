@@ -27,8 +27,9 @@ On a Linux host, the api container runs as uid 1000, so the data folder must be 
 docker compose -f compose.yaml -f compose.dev.yaml up --build
 ```
 
-Source is mounted into the containers: the API restarts when `api/src` changes and the web app
-hot-reloads. The API is also published on http://localhost:3001 for curl.
+Only source files are mounted (`api/src`, `web/src`, `web/server.ts`): the API restarts when they
+change and the web app hot-reloads. `node_modules` always comes from the image, so after changing a
+`package.json`, rerun with `--build`. The API is also published on http://localhost:3001 for curl.
 
 ## Containers
 
@@ -41,6 +42,7 @@ browser ──> web (:8080 -> 3000)  ──/api/*──>  api (3001, internal)
 - **web** (`web/`): serves the React UI and proxies `/api` to the api container, so the browser
   talks to one origin.
 - **api** (`api/`): upload, metadata extraction, thumbnails, timeline, albums. Not published to the host.
+  Alpine-based (~360 MB), because Debian's ffmpeg package alone pulls in ~500 MB of GPU and LLVM libraries.
 - **Database**: SQLite inside the `/data` volume. It's embedded on purpose: there's no database
   server to run, upgrade or tune.
 

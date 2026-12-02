@@ -1,12 +1,13 @@
 # Development: docker compose -f compose.yaml -f compose.dev.yaml up --build
-# Source is mounted, the api restarts on change, the web app hot-reloads.
+# Only source files are mounted: the api restarts on change, the web app hot-reloads.
+# node_modules always comes from the image (Linux builds), never from your machine,
+# so after changing package.json, rebuild with --build.
 services:
   api:
     build: { context: ./api, target: dev }
     user: root
     volumes:
-      - ./api:/app
-      - /app/node_modules          # keep the Linux build of sharp, not the host's
+      - ./api/src:/app/src
       - ${SHOEBOX_DATA:-./data}:/data
     ports:
       - "3001:3001"                # handy for curl while developing
@@ -20,5 +21,5 @@ services:
     environment:
       NODE_ENV: development
     volumes:
-      - ./web:/app
-      - /app/node_modules
+      - ./web/src:/app/src
+      - ./web/server.ts:/app/server.ts

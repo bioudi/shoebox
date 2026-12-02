@@ -1,13 +1,17 @@
 # Shoebox API: Bun + SQLite + sharp, with ffmpeg and libheif for videos and iPhone HEIC.
-FROM oven/bun:1.3-debian AS base
+#
+# Alpine keeps the image small: its ffmpeg + libheif add ~125 MB, versus ~500 MB on Debian
+# (which drags in LLVM, Mesa GPU drivers and speech synthesis) or ~270 MB for static builds.
+FROM oven/bun:1.3-alpine AS base
 WORKDIR /app
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg libheif-examples ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+# heif-convert decodes iPhone HEIC photos, which sharp's prebuilt libvips can't.
+RUN apk add --no-cache ffmpeg libheif-tools
 
 FROM base AS deps
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --production
+# Keep only sharp's musl (Alpine) build; drop the glibc one.
+RUN bun install --frozen-lockfile --production \
+ && rm -rf node_modules/@img/sharp-linux-* node_modules/@img/sharp-libvips-linux-*
 
 FROM base AS dev
 COPY package.json bun.lock ./
