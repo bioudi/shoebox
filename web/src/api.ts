@@ -55,14 +55,17 @@ export const api = {
   addToAlbum: (id: string, assetIds: string[]) => req(`/api/albums/${id}/assets`, send("POST", { assetIds })),
   removeFromAlbum: (id: string, assetIds: string[]) => req(`/api/albums/${id}/assets`, send("DELETE", { assetIds })),
 
-  /** XHR instead of fetch so the upload panel can show real progress. */
+  /**
+   * Sends the file itself as the body (no multipart) so the server can stream it to disk.
+   * XHR instead of fetch so the upload panel can show real progress.
+   */
   upload: (file: File, onProgress: (fraction: number) => void) =>
     new Promise<{ status: UploadStatus; asset: Asset }>((resolve, reject) => {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("lastModified", String(file.lastModified));
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/assets");
+      xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+      xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+      xhr.setRequestHeader("X-Last-Modified", String(file.lastModified));
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
       xhr.onload = () => {
         let data: any = {};
@@ -71,7 +74,7 @@ export const api = {
         else reject(new Error(data.error ?? `Upload failed (${xhr.status}).`));
       };
       xhr.onerror = () => reject(new Error("The connection dropped during upload."));
-      xhr.send(form);
+      xhr.send(file);
     }),
 };
 

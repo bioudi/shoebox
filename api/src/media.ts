@@ -25,33 +25,86 @@ export function thumbPath(hash: string, variant: "thumb" | "preview") {
 
 export type IngestResult = { status: "created" | "duplicate" | "restored"; asset: AssetRow };
 
+export type Upload = {
+  body: ReadableStream<Uint8Array>;
+  filename: string;
+  mime: string;
+  /** The file's modified time from the browser, used when a file has no capture date. */
+  lastModified?: number;
+};
+
+const TMP_DIR = () => join(config.dataDir, "tmp");
+const FLUSH_EVERY = 8 * 1024 * 1024;
+
+/** Remove half-written uploads left behind by a crash or restart. */
+export async function cleanTmp() {
+  await rm(TMP_DIR(), { recursive: true, force: true });
+  await mkdir(TMP_DIR(), { recursive: true });
+}
+
+/**
+ * Write the request body to a temp file, hashing it on the way. Memory use stays at a few MB
+ * whatever the file size: nothing holds the whole file.
+ */
+async function receive(body: ReadableStream<Uint8Array>, tmp: string) {
+  const hasher = new Bun.CryptoHasher("sha256");
+  const sink = Bun.file(tmp).writer({ highWaterMark: 1024 * 1024 });
+  const reader = body.getReader();
+  let size = 0;
+  let unflushed = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > config.maxUpload) {
+        throw new HttpError(413, `This file is larger than the ${Math.round(config.maxUpload / 1024 ** 3)} GB upload limit.`);
+      }
+      hasher.update(value);
+      sink.write(value);
+      unflushed += value.byteLength;
+      // Flush regularly so a fast network can't pile data up in memory ahead of the disk.
+      if (unflushed >= FLUSH_EVERY) {
+        await sink.flush();
+        unflushed = 0;
+      }
+    }
+    await sink.end();
+  } catch (err) {
+    reader.cancel().catch(() => {});
+    await Promise.resolve(sink.end()).catch(() => {});
+    throw err instanceof HttpError ? err : new HttpError(400, "The upload stopped before the whole file arrived.");
+  }
+  if (size === 0) throw new HttpError(400, "The uploaded file is empty.");
+  return { hash: hasher.digest("hex"), size };
+}
+
 /**
  * Store one uploaded file. Originals are never modified: they are written once under
  * originals/YYYY/MM/<sha256>.<ext>, and everything else (thumbnails, metadata) is derived.
  */
-export async function ingest(file: File, lastModified?: number): Promise<IngestResult> {
-  const kind = kindOf(file.name, file.type);
-  if (!kind) throw new HttpError(415, `${file.name} isn't a photo or video Shoebox can store.`);
+export async function ingest(upload: Upload): Promise<IngestResult> {
+  const { filename, mime, lastModified } = upload;
+  const kind = kindOf(filename, mime);
+  if (!kind) throw new HttpError(415, `${filename} isn't a photo or video Shoebox can store.`);
 
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-
-  const existing = db.query<AssetRow, [string]>("SELECT * FROM assets WHERE hash = ?").get(hash);
-  if (existing) {
-    if (existing.deleted_at) {
-      db.run("UPDATE assets SET deleted_at = NULL WHERE id = ?", [existing.id]);
-      return { status: "restored", asset: { ...existing, deleted_at: null } };
-    }
-    return { status: "duplicate", asset: existing };
-  }
-
-  const ext = extname(file.name).toLowerCase() || (kind === "image" ? ".jpg" : ".mp4");
-  const tmp = join(config.dataDir, "tmp", `${hash}${ext}`);
-  await mkdir(dirname(tmp), { recursive: true });
-  await Bun.write(tmp, bytes);
+  const ext = extname(filename).toLowerCase() || (kind === "image" ? ".jpg" : ".mp4");
+  await mkdir(TMP_DIR(), { recursive: true });
+  const tmp = join(TMP_DIR(), `${crypto.randomUUID()}${ext}`);
 
   try {
-    const meta = kind === "image" ? await imageMeta(bytes, tmp) : await videoMeta(tmp);
+    const { hash, size } = await receive(upload.body, tmp);
+
+    const existing = db.query<AssetRow, [string]>("SELECT * FROM assets WHERE hash = ?").get(hash);
+    if (existing) {
+      if (existing.deleted_at) {
+        db.run("UPDATE assets SET deleted_at = NULL WHERE id = ?", [existing.id]);
+        return { status: "restored", asset: { ...existing, deleted_at: null } };
+      }
+      return { status: "duplicate", asset: existing };
+    }
+
+    const meta = kind === "image" ? await imageMeta(tmp) : await videoMeta(tmp);
     // ISO 8601. Either an instant ("...Z") or, for EXIF without a zone, a floating wall time.
     const takenAt = meta.takenAt ?? new Date(lastModified && lastModified > 0 ? lastModified : Date.now()).toISOString();
     const relOriginal = join("originals", takenAt.slice(0, 4), takenAt.slice(5, 7), `${hash}${ext}`);
@@ -59,15 +112,15 @@ export async function ingest(file: File, lastModified?: number): Promise<IngestR
     await mkdir(dirname(absOriginal), { recursive: true });
     await rename(tmp, absOriginal);
 
-    const hasThumb = await makeThumbnails(kind, hash, absOriginal, bytes);
+    const hasThumb = await makeThumbnails(kind, hash, absOriginal);
 
     const row: AssetRow = {
       id: crypto.randomUUID(),
       hash,
       kind,
-      filename: file.name,
-      mime: file.type || "application/octet-stream",
-      size: bytes.byteLength,
+      filename,
+      mime: mime || "application/octet-stream",
+      size,
       width: meta.width ?? null,
       height: meta.height ?? null,
       duration: meta.duration ?? null,
@@ -105,10 +158,10 @@ type Meta = {
   longitude?: number;
 };
 
-async function imageMeta(bytes: Uint8Array, path: string): Promise<Meta> {
+async function imageMeta(path: string): Promise<Meta> {
   const meta: Meta = {};
   try {
-    const exif = await exifr.parse(bytes, { gps: true, tiff: true, exif: true, reviveValues: true });
+    const exif = await exifr.parse(path, { gps: true, tiff: true, exif: true, reviveValues: true });
     if (exif) {
       const date = exif.DateTimeOriginal ?? exif.CreateDate ?? exif.ModifyDate;
       if (date instanceof Date && !isNaN(date.getTime())) {
@@ -142,7 +195,7 @@ async function imageMeta(bytes: Uint8Array, path: string): Promise<Meta> {
     // Files without EXIF are normal (screenshots, edited exports).
   }
   try {
-    const info = await sharp(bytes).metadata();
+    const info = await sharp(path).metadata();
     const rotated = (info.orientation ?? 1) >= 5;
     meta.width = rotated ? info.height : info.width;
     meta.height = rotated ? info.width : info.height;
@@ -227,8 +280,9 @@ async function ffmpegFrame(path: string, video: boolean): Promise<Uint8Array | n
   return png.byteLength > 0 ? png : null;
 }
 
-async function makeThumbnails(kind: "image" | "video", hash: string, path: string, bytes: Uint8Array) {
-  let source: Uint8Array | null = kind === "image" ? bytes : await ffmpegFrame(path, true);
+async function makeThumbnails(kind: "image" | "video", hash: string, path: string) {
+  // Images are read from disk by sharp; videos and undecodable images go through a decoded frame.
+  let source: string | Uint8Array | null = kind === "image" ? path : await ffmpegFrame(path, true);
   for (let attempt = 0; attempt < 2 && source; attempt++) {
     try {
       const base = sharp(source, { failOn: "none" }).rotate();

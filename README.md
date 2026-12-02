@@ -60,7 +60,7 @@ That's everything.
 
 | Method | Path | |
 |---|---|---|
-| `POST` | `/api/assets` | multipart `file` (+ optional `lastModified` ms). Deduplicates by hash. |
+| `POST` | `/api/assets` | Body is the raw file. Headers: `X-Filename` (URI-encoded), `Content-Type`, optional `X-Last-Modified` (ms). Deduplicates by hash. |
 | `GET` | `/api/assets?view=all\|favorites\|trash&album=&cursor=` | Timeline page, newest first |
 | `PATCH` | `/api/assets/:id` | `{ favorite?, deleted? }` |
 | `POST` | `/api/assets/batch` | `{ ids, favorite?, deleted? }` |
@@ -72,12 +72,23 @@ That's everything.
 
 ## How it handles
 
+- **Big files:** uploads stream straight to disk and are hashed on the way, so memory stays around
+  100 MB whatever the file size (tested with 3.5 GB). The limit is 8 GB per file; change it with
+  `MAX_UPLOAD_BYTES` on the api service. Interrupted uploads are discarded and leave no partial files.
 - **Duplicates:** files are hashed; re-uploading the same file is a no-op (or restores it from trash).
 - **Dates:** EXIF `DateTimeOriginal` first. Without a recorded offset it's stored as the camera's
   wall-clock time, so it reads the same in every time zone. Videos use their container creation time.
   Files with no metadata fall back to the file's modified date from the browser.
 - **iPhone HEIC:** decoded with libheif. **Videos:** poster frame and duration via ffmpeg.
 - **Delete** moves to trash. Nothing is permanently deleted yet.
+
+Uploading from the command line:
+
+```bash
+curl -X POST -T photo.jpg -H "Content-Type: image/jpeg" -H "X-Filename: photo.jpg" http://localhost:8080/api/assets
+```
+
+(`-T` streams the file. `--data-binary @file` would load it all into curl's memory first.)
 
 ## Not built yet
 

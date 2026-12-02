@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import { config } from "./config";
 import { db, toApi, type AssetRow } from "./db";
-import { HttpError, ingest, thumbPath } from "./media";
+import { cleanTmp, HttpError, ingest, thumbPath } from "./media";
+
+await cleanTmp();
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const now = () => new Date().toISOString();
@@ -119,12 +121,26 @@ const server = Bun.serve({
 
     "/api/assets": {
       GET: handle((req) => json(listAssets(new URL(req.url)))),
+      /**
+       * The request body is the file itself (not multipart), so it can be streamed to disk.
+       * Headers: X-Filename (URI-encoded), Content-Type, optional X-Last-Modified (ms).
+       */
       POST: handle(async (req) => {
-        const form = await req.formData();
-        const file = form.get("file");
-        if (!(file instanceof File)) throw new HttpError(400, "Attach the photo as a 'file' field.");
-        const lastModified = Number(form.get("lastModified") ?? 0);
-        const { status, asset } = await ingest(file, lastModified);
+        const rawName = req.headers.get("x-filename");
+        if (!rawName || !req.body) throw new HttpError(400, "Send the file as the request body with an X-Filename header.");
+        let filename: string;
+        try { filename = decodeURIComponent(rawName); } catch { filename = rawName; }
+        filename = filename.split(/[\\/]/).pop()!.slice(0, 255) || "upload";
+        const declared = Number(req.headers.get("content-length") ?? 0);
+        if (declared > config.maxUpload) {
+          throw new HttpError(413, `This file is larger than the ${Math.round(config.maxUpload / 1024 ** 3)} GB upload limit.`);
+        }
+        const { status, asset } = await ingest({
+          body: req.body,
+          filename,
+          mime: (req.headers.get("content-type") ?? "").split(";")[0]!.trim(),
+          lastModified: Number(req.headers.get("x-last-modified") ?? 0),
+        });
         return json({ status, asset: toApi(asset) }, status === "created" ? 201 : 200);
       }),
     },
