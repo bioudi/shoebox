@@ -9,7 +9,8 @@ Originals are stored untouched as plain files; everything else is derived from t
 docker compose up -d --build
 ```
 
-Open http://localhost:8080 and drop photos or videos anywhere on the page.
+Open http://localhost:8080. The first visit asks you to create your account; after that, sign in
+and drop photos or videos anywhere on the page.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -20,6 +21,25 @@ Put them in a `.env` file next to `compose.yaml` to change them.
 
 On a Linux host, the api container runs as uid 1000, so the data folder must be writable by it:
 `mkdir -p data && sudo chown 1000:1000 data`. (Docker Desktop on macOS handles this for you.)
+
+## Accounts and sign-in
+
+- The **first visit** creates the owner account. Once an account exists, setup is closed.
+- Sessions last 30 days and renew while you use the app. **Change password** (sidebar) signs out
+  your other devices.
+- Passwords are hashed with argon2id. Session tokens live in an HttpOnly, SameSite=Lax cookie, and
+  only their SHA-256 is stored, so a copied database can't be used to sign in.
+- Writes from other websites are blocked (Origin check). After 10 failed sign-ins from one client,
+  or 20 for one username, sign-in pauses for 15 minutes.
+- Behind HTTPS (a reverse proxy that sets `X-Forwarded-Proto: https`), the cookie is also marked Secure.
+
+**Locked out?** On the server:
+
+```bash
+docker compose exec api bun src/cli.ts reset-password <username>
+```
+
+It prints a new password and signs that account out everywhere. `bun src/cli.ts list-users` lists accounts.
 
 ## Develop
 
@@ -60,8 +80,14 @@ That's everything.
 
 ## API
 
+Every endpoint except `/api/health` and `/api/auth/*` needs a signed-in session cookie.
+
 | Method | Path | |
 |---|---|---|
+| `GET` | `/api/auth/state` | `{ setupRequired, user }` |
+| `POST` | `/api/auth/setup` | `{ username, password }`, first run only |
+| `POST` | `/api/auth/login` `/api/auth/logout` | Sign in `{ username, password }` / out |
+| `POST` | `/api/auth/password` | `{ current, next }` |
 | `POST` | `/api/assets` | Body is the raw file. Headers: `X-Filename` (URI-encoded), `Content-Type`, optional `X-Last-Modified` (ms). Deduplicates by hash. |
 | `GET` | `/api/assets?view=all\|favorites\|trash&album=&cursor=` | Timeline page, newest first |
 | `PATCH` | `/api/assets/:id` | `{ favorite?, deleted? }` |
@@ -87,14 +113,17 @@ That's everything.
 Uploading from the command line:
 
 ```bash
-curl -X POST -T photo.jpg -H "Content-Type: image/jpeg" -H "X-Filename: photo.jpg" http://localhost:8080/api/assets
+curl -c cookies.txt -H "Content-Type: application/json" -d '{"username":"you","password":"…"}' http://localhost:8080/api/auth/login
+curl -b cookies.txt -X POST -T photo.jpg -H "Content-Type: image/jpeg" -H "X-Filename: photo.jpg" http://localhost:8080/api/assets
 ```
 
 (`-T` streams the file. `--data-binary @file` would load it all into curl's memory first.)
 
 ## Not built yet
 
-- Sign-in. **Don't expose this to the internet** until auth exists; use it on your LAN or over Tailscale.
+- More than one account (family members, per-person libraries). For now there's a single owner account.
+- Built-in HTTPS. To reach it from outside your home, put it behind Tailscale or a reverse proxy
+  with HTTPS (Caddy, Traefik). Don't expose plain HTTP to the internet: passwords would travel unencrypted.
 - Emptying the trash (permanent delete).
 - Search, faces, map view, sharing links, mobile app.
 - Encrypted off-site backup (the planned paid feature).

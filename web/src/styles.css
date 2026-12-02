@@ -85,7 +85,7 @@ button.danger { color: var(--marker); }
 .sidebar nav a:hover { color: var(--ink); background: var(--table); }
 .sidebar nav a[aria-current="page"] { color: var(--ink); background: var(--table); font-weight: 600; box-shadow: inset 3px 0 0 var(--marker); }
 .sidebar .count { font-variant-numeric: tabular-nums; color: var(--graphite); font-weight: 400; }
-.usage { margin: auto 0 0; padding: 0 10px; color: var(--graphite); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.usage { margin: 0; padding: 0 10px; color: var(--graphite); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
 .main { min-width: 0; padding: 0 28px 80px; }
 
@@ -273,4 +273,48 @@ button.danger { color: var(--marker); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* ---- sign-in & account ---------------------------------------------- */
+
+.signin { min-height: 100vh; display: grid; align-items: center; padding: 48px 24px; }
+.signin-col { width: min(380px, 100%); margin-left: max(0px, calc(50vw - 420px)); }
+.signin-brand {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 56px;
+  font: 600 30px/1 var(--font-condensed); font-stretch: condensed;
+}
+.signin h1 {
+  margin: 0 0 10px;
+  font: 600 clamp(44px, 7vw, 64px)/0.95 var(--font-condensed); font-stretch: condensed;
+  letter-spacing: -0.01em;
+}
+.signin-lede { margin: 0 0 8px; color: var(--graphite); max-width: 36ch; }
+.signin form, .dialog form.stacked { display: grid; gap: 16px; margin-top: 28px; }
+.dialog form.stacked { margin-top: 4px; }
+.signin label, .dialog form.stacked label { display: grid; gap: 6px; font-weight: 600; font-size: 13px; }
+.signin input, .dialog form.stacked input {
+  font-weight: 400; font-size: 15px; padding: 9px 11px;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet);
+}
+.signin input:focus, .dialog form.stacked input:focus { border-color: var(--ink); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--marker) 25%, transparent); }
+.signin small, .dialog form.stacked small { font-weight: 400; color: var(--graphite); font-size: 12.5px; }
+.signin button.primary { justify-self: start; padding: 9px 18px; margin-top: 4px; }
+.form-error { margin: 0; color: var(--marker); font-weight: 600; }
+.signin-help { margin-top: 40px; color: var(--graphite); font-size: 12.5px; max-width: 44ch; }
+.signin-help code, .usage code { font-size: 12px; background: var(--sheet); padding: 1px 5px; border-radius: 4px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+.sidebar-foot { margin-top: auto; display: grid; gap: 12px; }
+.sidebar-foot .usage { margin: 0; }
+.account { display: grid; gap: 2px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.account-name { padding: 0 10px 4px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.account button { text-align: left; color: var(--graphite); padding: 5px 10px; }
+.account button:hover { color: var(--ink); }
+
+@media (max-width: 760px) {
+  .sidebar-foot { margin: 0 0 0 auto; }
+  .account { display: flex; border-top: 0; padding-top: 0; align-items: center; }
+  .account-name { display: none; }
+  .signin-col { margin-left: 0; }
+  .signin-brand { margin-bottom: 36px; }
 }

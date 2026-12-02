@@ -2,6 +2,11 @@ import { join } from "node:path";
 import { config } from "./config";
 import { db, toApi, type AssetRow } from "./db";
 import { cleanTmp, HttpError, ingest, thumbPath } from "./media";
+import {
+  checkOrigin, checkRateLimit, clearFailures, createSession, currentUser, destroyOtherSessions,
+  destroySession, recordFailure, requireUser, setPassword, userCount, validateCredentials,
+  validatePassword, verifyPassword,
+} from "./auth";
 
 await cleanTmp();
 
@@ -93,9 +98,17 @@ async function body<T>(req: Request): Promise<T> {
   }
 }
 
-function handle<P extends Record<string, string>>(fn: (req: Request & { params: P }) => Response | Promise<Response>) {
-  return async (req: Request & { params: P }) => {
+type Req<P> = Request & { params: P };
+
+/** Wraps a route: error handling, cross-site check and, unless `public`, a signed-in user. */
+function handle<P extends Record<string, string>>(
+  fn: (req: Req<P>) => Response | Promise<Response>,
+  opts: { public?: boolean } = {},
+) {
+  return async (req: Req<P>) => {
     try {
+      checkOrigin(req);
+      if (!opts.public) requireUser(req);
       return await fn(req);
     } catch (err) {
       if (err instanceof HttpError) return json({ error: err.message }, err.status);
@@ -111,6 +124,64 @@ const server = Bun.serve({
   idleTimeout: 255,
   routes: {
     "/api/health": () => json({ ok: true }),
+
+    // ---- accounts ----
+    "/api/auth/state": handle((req) => {
+      const user = currentUser(req);
+      return json({ setupRequired: userCount() === 0, user });
+    }, { public: true }),
+
+    /** First run only: creates the owner account. Refused once any account exists. */
+    "/api/auth/setup": {
+      POST: handle(async (req) => {
+        const input = await body<{ username?: unknown; password?: unknown }>(req);
+        const { username, password } = validateCredentials(input.username, input.password);
+        const hash = await Bun.password.hash(password);
+        const id = crypto.randomUUID();
+        // Check and insert in one transaction so two simultaneous setups can't both succeed.
+        db.transaction(() => {
+          if (userCount() > 0) throw new HttpError(409, "Shoebox is already set up. Sign in instead.");
+          db.run("INSERT INTO users VALUES (?, ?, ?, ?)", [id, username, hash, now()]);
+        })();
+        const user = { id, username };
+        return Response.json({ user }, { status: 201, headers: { "Set-Cookie": createSession(user, req) } });
+      }, { public: true }),
+    },
+
+    "/api/auth/login": {
+      POST: handle(async (req) => {
+        const { username, password } = await body<{ username?: unknown; password?: unknown }>(req);
+        if (typeof username !== "string" || typeof password !== "string" || !username || !password) {
+          throw new HttpError(400, "Enter your username and password.");
+        }
+        checkRateLimit(req, username);
+        const user = await verifyPassword(username.trim(), password);
+        if (!user) {
+          recordFailure(req, username);
+          throw new HttpError(401, "That username and password don't match.");
+        }
+        clearFailures(req, username);
+        return Response.json({ user }, { headers: { "Set-Cookie": createSession(user, req) } });
+      }, { public: true }),
+    },
+
+    "/api/auth/logout": {
+      POST: handle((req) => Response.json({ ok: true }, { headers: { "Set-Cookie": destroySession(req) } }), { public: true }),
+    },
+
+    "/api/auth/password": {
+      POST: handle(async (req) => {
+        const user = requireUser(req);
+        const { current, next } = await body<{ current?: unknown; next?: unknown }>(req);
+        if (typeof current !== "string" || !(await verifyPassword(user.username, current))) {
+          throw new HttpError(400, "Your current password isn't right.");
+        }
+        validatePassword(next);
+        await setPassword(user.id, next);
+        destroyOtherSessions(user.id, req);
+        return json({ ok: true });
+      }),
+    },
 
     "/api/stats": handle(() => json(db.query(`
       SELECT COUNT(*) FILTER (WHERE deleted_at IS NULL) AS assets,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, formatBytes, type Album, type Asset, type Stats, type View } from "./api";
+import { api, formatBytes, SIGNED_OUT, type Album, type Asset, type Stats, type User, type View } from "./api";
+import { PasswordDialog, SignIn } from "./auth";
 import { AlbumPicker, AlbumsIndex, Timeline, UploadPanel, Viewer, type UploadItem } from "./components";
 
 type Route =
@@ -68,8 +69,9 @@ function useAssets(view: View | null, album: string | null, reloadKey: number) {
   return { assets, setAssets, loadMore, hasMore: !!cursor, state, error };
 }
 
-function App() {
+function App({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const route = useRoute();
+  const [passwordDialog, setPasswordDialog] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const reload = () => setReloadKey((k) => k + 1);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -238,11 +240,18 @@ function App() {
             </a>
           ))}
         </nav>
-        {stats && (
-          <p className="usage">
-            {stats.assets.toLocaleString()} {stats.assets === 1 ? "item" : "items"}, {formatBytes(stats.bytes)}
-          </p>
-        )}
+        <div className="sidebar-foot">
+          {stats && (
+            <p className="usage">
+              {stats.assets.toLocaleString()} {stats.assets === 1 ? "item" : "items"}, {formatBytes(stats.bytes)}
+            </p>
+          )}
+          <div className="account">
+            <span className="account-name" title="Signed in">{user.username}</span>
+            <button className="ghost" onClick={() => setPasswordDialog(true)}>Change password</button>
+            <button className="ghost" onClick={onSignOut}>Sign out</button>
+          </div>
+        </div>
       </aside>
 
       <main className="main">
@@ -382,9 +391,37 @@ function App() {
 
       <UploadPanel items={uploads} onDismiss={() => setUploads((u) => u.filter((x) => x.status === "waiting" || x.status === "uploading"))} />
 
+      {passwordDialog && <PasswordDialog onClose={() => setPasswordDialog(false)} onToast={setToast} />}
+
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+/** Shows first-run setup, sign-in, or the library, and drops back to sign-in if the session ends. */
+function Root() {
+  const [state, setState] = useState<{ setupRequired: boolean; user: User | null } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.authState().then(setState).catch((e) => setError(e.message));
+    const out = () => setState({ setupRequired: false, user: null });
+    addEventListener(SIGNED_OUT, out);
+    return () => removeEventListener(SIGNED_OUT, out);
+  }, []);
+
+  if (error) return <div className="empty"><h2>Shoebox isn't reachable</h2><p>{error}</p></div>;
+  if (!state) return null;
+  if (!state.user) {
+    return <SignIn setup={state.setupRequired} onDone={(user) => setState({ setupRequired: false, user })} />;
+  }
+  return (
+    <App
+      key={state.user.id}
+      user={state.user}
+      onSignOut={() => api.logout().finally(() => setState({ setupRequired: false, user: null }))}
+    />
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<Root />);

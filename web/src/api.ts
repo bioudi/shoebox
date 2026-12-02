@@ -23,6 +23,11 @@ export type Album = { id: string; name: string; createdAt: string; count: number
 export type Stats = { assets: number; videos: number; bytes: number; trashed: number };
 export type View = "all" | "favorites" | "trash";
 export type UploadStatus = "created" | "duplicate" | "restored";
+export type User = { id: string; username: string };
+
+/** Fired when the server says the session is gone, so the app can show the sign-in screen. */
+export const SIGNED_OUT = "shoebox:signed-out";
+const signedOut = () => window.dispatchEvent(new Event(SIGNED_OUT));
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -30,6 +35,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     headers: init?.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.startsWith("/api/auth/")) signedOut();
   if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status}).`);
   return data as T;
 }
@@ -37,6 +43,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 const send = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
 
 export const api = {
+  authState: () => req<{ setupRequired: boolean; user: User | null }>("/api/auth/state"),
+  setup: (username: string, password: string) => req<{ user: User }>("/api/auth/setup", send("POST", { username, password })),
+  login: (username: string, password: string) => req<{ user: User }>("/api/auth/login", send("POST", { username, password })),
+  logout: () => req("/api/auth/logout", { method: "POST" }),
+  changePassword: (current: string, next: string) => req("/api/auth/password", send("POST", { current, next })),
+
   stats: () => req<Stats>("/api/stats"),
   assets: (opts: { view?: View; album?: string; cursor?: string | null }) => {
     const q = new URLSearchParams();
@@ -70,6 +82,7 @@ export const api = {
       xhr.onload = () => {
         let data: any = {};
         try { data = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status === 401) signedOut();
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
         else reject(new Error(data.error ?? `Upload failed (${xhr.status}).`));
       };
