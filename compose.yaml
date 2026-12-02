@@ -1,0 +1,24 @@
+# Shoebox: docker compose up -d   then open http://localhost:8080
+name: shoebox
+
+services:
+  api:
+    build: { context: ./api, target: prod }
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+    volumes:
+      # Originals, thumbnails and the SQLite database live here as plain files.
+      # Back up this folder and you've backed up everything.
+      - ${SHOEBOX_DATA:-./data}:/data
+    # Not published to the host: only the web container talks to it.
+
+  web:
+    build: { context: ./web, target: prod }
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:3001
+    ports:
+      - "${SHOEBOX_PORT:-8080}:3000"
+    depends_on:
+      api: { condition: service_healthy }

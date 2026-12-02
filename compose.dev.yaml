@@ -1,0 +1,24 @@
+# Development: docker compose -f compose.yaml -f compose.dev.yaml up --build
+# Source is mounted, the api restarts on change, the web app hot-reloads.
+services:
+  api:
+    build: { context: ./api, target: dev }
+    user: root
+    volumes:
+      - ./api:/app
+      - /app/node_modules          # keep the Linux build of sharp, not the host's
+      - ${SHOEBOX_DATA:-./data}:/data
+    ports:
+      - "3001:3001"                # handy for curl while developing
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3001/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+
+  web:
+    build: { context: ./web, target: dev }
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./web:/app
+      - /app/node_modules
