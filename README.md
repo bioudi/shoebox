@@ -25,8 +25,8 @@ Once the repository is public:
 
 ```bash
 mkdir shoebox && cd shoebox
-curl -fsSLO https://raw.githubusercontent.com/bioudi/shoebox/main/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/bioudi/shoebox/main/.env.example
+curl -fsSLO https://raw.githubusercontent.com/s4tobio/shoebox/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/s4tobio/shoebox/main/.env.example
 ```
 
 **While the repository is private**, two extra steps:
@@ -145,7 +145,7 @@ It prints a new password and signs that account out everywhere. `bun src/cli.ts 
 
 Every push to `main` first installs Shoebox in a clean environment and uses it (account setup,
 upload, thumbnail, duplicate detection) with a non-default user id and restrictive file
-permissions ([test](.github/smoke-test.sh)). Only if that passes, it publishes `ghcr.io/bioudi/shoebox-api` and `ghcr.io/bioudi/shoebox-web` for
+permissions ([test](.github/smoke-test.sh)). Only if that passes, it publishes `ghcr.io/s4tobio/shoebox-api` and `ghcr.io/s4tobio/shoebox-web` for
 amd64 and arm64, tagged `latest`, `main` and `sha-<commit>`
 ([workflow](.github/workflows/images.yml)). Pushing a tag like `v1.2.3` also publishes `1.2.3`,
 `1.2` and `1`. Pull requests are built but not published.

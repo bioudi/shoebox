@@ -7,7 +7,7 @@ name: shoebox
 
 services:
   api:
-    image: ghcr.io/bioudi/shoebox-api:${SHOEBOX_VERSION:-latest}
+    image: ghcr.io/s4tobio/shoebox-api:${SHOEBOX_VERSION:-latest}
     restart: unless-stopped
     # Runs as the owner of the data folder. If that folder belongs to another user, set
     # SHOEBOX_UID/SHOEBOX_GID to its owner's ids (run `id` as that user).
@@ -21,7 +21,7 @@ services:
     # Not published to the host: only the web container talks to it.
 
   web:
-    image: ghcr.io/bioudi/shoebox-web:${SHOEBOX_VERSION:-latest}
+    image: ghcr.io/s4tobio/shoebox-web:${SHOEBOX_VERSION:-latest}
     restart: unless-stopped
     environment:
       API_URL: http://api:3001
